@@ -7,6 +7,7 @@ from .decisions import Action, Decision
 from .errors import ConfirmationRequired, ToolCallDenied
 from .guard import Guard
 from .policy import Policy, ToolPolicy
+from .reasons import Reason
 from .yaml_loader import load_policy_file, load_policy_text
 
 __version__ = "0.1.0"
@@ -19,6 +20,7 @@ __all__ = [
     "Guard",
     "JsonlAuditSink",
     "Policy",
+    "Reason",
     "ToolCallDenied",
     "ToolPolicy",
     "args_digest",

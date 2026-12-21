@@ -91,6 +91,7 @@ list -> None
 - [`docs/architecture.md`](docs/architecture.md) — the canonical call → rules → decision → adapter flow.
 - [`docs/threat-model.md`](docs/threat-model.md) — what it protects, what it does not, and why it fails closed.
 - [`docs/failure-modes.md`](docs/failure-modes.md) — what happens under each realistic failure.
+- [`docs/compatibility.md`](docs/compatibility.md) — versioning, public API and stable reason codes.
 
 Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen to a snapshot before evaluation; per-request context via `contextvars`; denial reasons and audit entries never carry argument or context values.
 
@@ -102,6 +103,8 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | approval loop (digest binding, timeout, fail-closed) | done |
 | YAML policy loader (optional `pyyaml`) | done |
 | JSONL audit sink with tamper-evident hash chain | done |
+| stable reason codes (`Reason`) | done |
+| benchmark script (`benchmarks/`) | done |
 | OpenAI function-calling adapter | done |
 | MCP `tools/call` adapter | done |
 | tests (71, incl. robustness, health, fuzz) | done |

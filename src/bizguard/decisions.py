@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from .reasons import Reason
+
 
 class Action(str, Enum):
     """What the caller should do with the tool call."""
@@ -18,13 +20,13 @@ class Action(str, Enum):
 class Decision:
     """The verdict for one tool call.
 
-    ``reason_code`` is a stable, machine-readable token. ``args_digest`` binds the
-    verdict to the exact arguments it was made about, so an approval cannot be
-    replayed against different arguments. Neither field carries business values.
+    ``reason_code`` is a stable token (see :class:`bizguard.reasons.Reason`).
+    ``args_digest`` binds the verdict to the exact arguments it was made about.
+    Neither field carries business values.
     """
 
     action: Action
-    reason_code: str = "OK"
+    reason_code: str = Reason.OK
     detail: str = ""
     rule: str | None = None
     args_digest: str | None = None

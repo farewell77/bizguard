@@ -14,6 +14,7 @@ from .context import current_context
 from .decisions import Action, Decision
 from .errors import ConfirmationRequired, ToolCallDenied
 from .policy import Policy, ToolPolicy
+from .reasons import Reason
 from .rules import RuleError, evaluate
 
 log = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ class Guard:
         try:
             frozen = freeze_args(args)
         except Exception:
-            decision = Decision.deny("FREEZE_ERROR", "arguments could not be frozen")
+            decision = Decision.deny(Reason.FREEZE_ERROR, "arguments could not be frozen")
             self._audit(CanonicalToolCall(name=tool_name, args={}, call_id=call_id), decision)
             return decision
 
@@ -90,10 +91,10 @@ class Guard:
                 supplied = current_context()
 
             if supplied is _PROVIDER_FAILED:
-                decision = Decision.deny("PROVIDER_ERROR", "context provider failed", args_digest=digest)
+                decision = Decision.deny(Reason.PROVIDER_ERROR, "context provider failed", args_digest=digest)
             elif tool_policy.requires_context and supplied is None:
                 decision = Decision.deny(
-                    "CONTEXT_REQUIRED", "tool needs trusted context but none was supplied", args_digest=digest
+                    Reason.CONTEXT_REQUIRED, "tool needs trusted context but none was supplied", args_digest=digest
                 )
             else:
                 decision = self._evaluate_rules(tool_policy, call, supplied, digest)
@@ -110,13 +111,13 @@ class Guard:
         try:
             approved = self._call_approver(call, decision)
         except TimeoutError:
-            return Decision.deny("APPROVAL_TIMEOUT", "approval timed out", args_digest=decision.args_digest)
+            return Decision.deny(Reason.APPROVAL_TIMEOUT, "approval timed out", args_digest=decision.args_digest)
         except Exception:
             log.warning("bizguard: approver failed", exc_info=True)
-            return Decision.deny("APPROVER_ERROR", "approver failed", args_digest=decision.args_digest)
+            return Decision.deny(Reason.APPROVER_ERROR, "approver failed", args_digest=decision.args_digest)
         if approved:
             return Decision.allow(args_digest=decision.args_digest)
-        return Decision.deny("APPROVAL_REJECTED", "approval rejected", args_digest=decision.args_digest)
+        return Decision.deny(Reason.APPROVAL_REJECTED, "approval rejected", args_digest=decision.args_digest)
 
     def _call_approver(self, call: CanonicalToolCall, decision: Decision) -> bool:
         assert self._approver is not None
@@ -169,7 +170,7 @@ class Guard:
                 if decision.action is Action.CONFIRM:
                     raise ConfirmationRequired(decision)
                 if decision.args_digest is not None and args_digest(call_args) != decision.args_digest:
-                    raise ToolCallDenied(Decision.deny("ARGS_MISMATCH", "arguments changed after the check"))
+                    raise ToolCallDenied(Decision.deny(Reason.ARGS_MISMATCH, "arguments changed after the check"))
                 return func(*args, **kwargs)
 
             return wrapper
@@ -184,7 +185,7 @@ class Guard:
         digest: str | None,
     ) -> Decision:
         if context is not None and not isinstance(context, Mapping):
-            return Decision.deny("RULE_ERROR", "policy_context must be a mapping", args_digest=digest)
+            return Decision.deny(Reason.RULE_ERROR, "policy_context must be a mapping", args_digest=digest)
         variables: dict[str, Any] = {"args": dict(call.args), "context": dict(context or {})}
         try:
             for rule in tool_policy.rules:
@@ -197,12 +198,12 @@ class Guard:
                 if not matched:
                     continue
                 action = rule.get("action", "deny")
-                reason = str(rule.get("reason", "DENY"))
+                reason = str(rule.get("reason", Reason.DENY))
                 if action == "deny":
                     return Decision.deny(reason, rule=when, args_digest=digest)
                 if action == "confirm":
                     return Decision.confirm(reason, rule=when, args_digest=digest)
                 raise RuleError(f"unsupported rule action {action!r}")
         except RuleError as exc:
-            return Decision.deny("RULE_ERROR", str(exc), args_digest=digest)
+            return Decision.deny(Reason.RULE_ERROR, str(exc), args_digest=digest)
         return Decision.allow(digest)
