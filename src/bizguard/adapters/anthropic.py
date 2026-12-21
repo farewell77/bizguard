@@ -66,6 +66,9 @@ def handle_tool_uses(
         if not isinstance(block, Mapping):
             results.append(_result(None, json.dumps({"error": "bizguard_invalid_arguments"}), is_error=True))
             continue
+        if block.get("type") != "tool_use":
+            # e.g. a text block: not ours, leave it to the caller.
+            continue
         try:
             call = from_tool_use(block)
         except ValueError:

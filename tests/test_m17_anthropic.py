@@ -50,7 +50,12 @@ def test_handle_denies_without_executing():
     assert ran == []
 
 
-def test_invalid_block_reports_error():
+def test_non_tool_use_blocks_are_skipped():
     results = anthropic.handle_tool_uses(_guard(), [{"type": "text", "text": "hi"}])
+    assert results == []
+
+
+def test_malformed_tool_use_reports_error():
+    results = anthropic.handle_tool_uses(_guard(), [{"type": "tool_use", "id": "u1", "input": {}}])
     assert results[0]["is_error"] is True
     assert "bizguard_invalid_arguments" in results[0]["content"]

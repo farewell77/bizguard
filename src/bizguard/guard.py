@@ -109,6 +109,18 @@ class Guard:
                 return "global"
         return str(value) if value is not None else "global"
 
+    def _resolve_context(self, call: CanonicalToolCall, context: Mapping[str, Any] | None) -> Any:
+        """The trusted context for this call: explicit, else provider, else contextvar."""
+        supplied: Any = context
+        if supplied is None and self._context_provider is not None:
+            try:
+                supplied = self._context_provider(call)
+            except Exception:
+                return _PROVIDER_FAILED
+        if supplied is None:
+            supplied = current_context()
+        return supplied
+
     def check(
         self,
         tool_name: str,
@@ -154,26 +166,20 @@ class Guard:
             policy = self._policy
         tool_policy = policy.for_tool(tool_name)
 
-        rate_denied = (
-            self._check_rate(tool_name, tool_policy, context, digest) if tool_policy is not None else None
-        )
         if tool_policy is None:
             decision = Decision.allow(digest)
-        elif rate_denied is not None:
-            decision = rate_denied
-        elif not tool_policy.rules:
-            decision = Decision.allow(digest)
         else:
-            supplied: Any = context
-            if supplied is None and self._context_provider is not None:
-                try:
-                    supplied = self._context_provider(call)
-                except Exception:
-                    supplied = _PROVIDER_FAILED
-            if supplied is None:
-                supplied = current_context()
-
-            if supplied is _PROVIDER_FAILED:
+            needs_context = bool(tool_policy.rules) or (
+                tool_policy.rate_limit is not None and tool_policy.rate_limit.key is not None
+            )
+            supplied: Any = self._resolve_context(call, context) if needs_context else context
+            key_context = supplied if isinstance(supplied, Mapping) else None
+            rate_denied = self._check_rate(tool_name, tool_policy, key_context, digest)
+            if rate_denied is not None:
+                decision = rate_denied
+            elif not tool_policy.rules:
+                decision = Decision.allow(digest)
+            elif supplied is _PROVIDER_FAILED:
                 decision = Decision.deny(Reason.PROVIDER_ERROR, "context provider failed", args_digest=digest)
             elif tool_policy.requires_context and supplied is None:
                 decision = Decision.deny(
@@ -211,7 +217,8 @@ class Guard:
 
     def _resolve_approval(self, call: CanonicalToolCall, decision: Decision) -> Decision:
         """Turn a confirm verdict into allow/deny using the configured approver."""
-        assert self._approver is not None
+        if self._approver is None:
+            return decision  # no approver: stay a confirm so the caller does not run it
         try:
             approved = self._call_approver(call, decision)
         except TimeoutError:
@@ -229,12 +236,23 @@ class Guard:
         return Decision.deny(Reason.APPROVAL_REJECTED, "approval rejected", args_digest=decision.args_digest)
 
     def _call_approver(self, call: CanonicalToolCall, decision: Decision) -> bool:
-        assert self._approver is not None
+        approver = self._approver
+        if approver is None:
+            raise RuntimeError("no approver configured")
         if self._approval_timeout is None:
-            return bool(self._approver(call, decision))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(self._approver, call, decision)
+            return bool(approver(call, decision))
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = None
+        try:
+            future = pool.submit(approver, call, decision)
             return bool(future.result(timeout=self._approval_timeout))
+        except concurrent.futures.TimeoutError as exc:
+            if future is not None:
+                future.cancel()
+            raise TimeoutError("approval timed out") from exc
+        finally:
+            # Do not block the caller waiting on a stuck approver thread.
+            pool.shutdown(wait=False)
 
     def _audit(self, call: CanonicalToolCall, decision: Decision) -> None:
         """Audit is a side channel: a broken sink must not change the verdict."""

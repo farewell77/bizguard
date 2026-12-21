@@ -39,6 +39,17 @@ def test_invalid_rate_limit_rejected():
         Policy.from_dict({"tools": {"t": {"rate_limit": {"max_calls": 1}}}})
 
 
+def test_rate_limit_per_identity_via_provider():
+    policy = Policy.from_dict(
+        {"tools": {"t": {"rate_limit": {"max_calls": 1, "window_seconds": 60, "key": "user.id"}}}}
+    )
+    current = {"id": "a"}
+    guard = Guard(policy, context_provider=lambda call: {"user": current})
+    assert guard.check("t", {}).allowed
+    current["id"] = "b"
+    assert guard.check("t", {}).allowed  # a different identity is a different bucket
+
+
 def test_limiter_window_expires():
     from bizguard import RateLimiter
 

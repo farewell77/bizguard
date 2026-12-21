@@ -16,6 +16,15 @@ the public API; rule semantics stay stable within a minor version.
 - Optional Ed25519-signed audit log (`bizguard.signed_audit`, extra `signing`) and a
   `MultiSink` that fans a decision out to several sinks.
 
+### Fixed
+
+- Approval timeout now returns promptly when an approver hangs (the worker thread no
+  longer blocks the caller).
+- Per-identity rate limiting now uses context from a `context_provider` or
+  `use_context`, not only an explicitly passed `context`.
+- The Anthropic adapter skips non-`tool_use` content blocks (e.g. text) instead of
+  reporting them as invalid arguments.
+
 ## [0.1.0] - 2026-12-21
 
 ### Added

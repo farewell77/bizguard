@@ -20,7 +20,7 @@ Most tool-call guards inspect the *arguments*: dangerous paths, shell commands, 
 ```bash
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
-.venv\Scripts\python.exe -m pytest -q      # 128 passed
+.venv\Scripts\python.exe -m pytest -q      # 130 passed
 ```
 
 Zero runtime dependencies.
@@ -230,7 +230,7 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | per-tool rate limiting (`rate_limit`) | done |
 | atomic policy hot-reload (`Guard.reload`) | done |
 | Ed25519-signed audit (`signing` extra) + `MultiSink` | done |
-| tests (128, incl. robustness, health, fuzz) | done |
+| tests (130, incl. robustness, health, fuzz) | done |
 | examples (book / OpenAI / MCP) | done |
 | docs (architecture, threat model, failure modes) | done |
 | GitHub Actions CI (lint + types + coverage) | done |

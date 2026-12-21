@@ -43,15 +43,18 @@ def test_approver_error_fails_closed():
     assert decision.reason_code == "APPROVER_ERROR"
 
 
-def test_approval_timeout_fails_closed():
+def test_approval_timeout_does_not_block_the_caller():
     def slow(call, decision):
-        time.sleep(0.2)
+        time.sleep(0.3)
         return True
 
     guard = Guard(_confirm_policy(), approver=slow, approval_timeout=0.05)
+    start = time.perf_counter()
     decision = guard.check("t", {"amount": 200})
+    elapsed = time.perf_counter() - start
     assert decision.denied
     assert decision.reason_code == "APPROVAL_TIMEOUT"
+    assert elapsed < 0.2  # the caller must not wait for the stuck approver
 
 
 def test_tool_confirm_raises_without_approver():
