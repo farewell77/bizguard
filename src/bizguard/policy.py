@@ -53,7 +53,9 @@ class Policy:
         """Load the minimal policy shape from a decoded YAML/JSON mapping."""
         if not isinstance(data, Mapping):
             raise ValueError("policy must be a mapping")
-        raw_tools = data.get("tools") or {}
+        raw_tools = data.get("tools", {})
+        if raw_tools is None:
+            raw_tools = {}
         if not isinstance(raw_tools, Mapping):
             raise ValueError("policy 'tools' must be a mapping")
 

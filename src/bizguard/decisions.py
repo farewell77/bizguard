@@ -18,14 +18,16 @@ class Action(str, Enum):
 class Decision:
     """The verdict for one tool call.
 
-    ``reason_code`` is a stable, machine-readable token. It never carries the
-    business values the rule looked at, so a denied decision is safe to log.
+    ``reason_code`` is a stable, machine-readable token. ``args_digest`` binds the
+    verdict to the exact arguments it was made about, so an approval cannot be
+    replayed against different arguments. Neither field carries business values.
     """
 
     action: Action
     reason_code: str = "OK"
     detail: str = ""
     rule: str | None = None
+    args_digest: str | None = None
 
     @property
     def allowed(self) -> bool:
@@ -36,13 +38,17 @@ class Decision:
         return self.action is Action.DENY
 
     @classmethod
-    def allow(cls) -> "Decision":
-        return cls(Action.ALLOW)
+    def allow(cls, args_digest: str | None = None) -> "Decision":
+        return cls(Action.ALLOW, args_digest=args_digest)
 
     @classmethod
-    def deny(cls, reason_code: str, detail: str = "", rule: str | None = None) -> "Decision":
-        return cls(Action.DENY, reason_code, detail, rule)
+    def deny(
+        cls, reason_code: str, detail: str = "", rule: str | None = None, args_digest: str | None = None
+    ) -> "Decision":
+        return cls(Action.DENY, reason_code, detail, rule, args_digest)
 
     @classmethod
-    def confirm(cls, reason_code: str, detail: str = "", rule: str | None = None) -> "Decision":
-        return cls(Action.CONFIRM, reason_code, detail, rule)
+    def confirm(
+        cls, reason_code: str, detail: str = "", rule: str | None = None, args_digest: str | None = None
+    ) -> "Decision":
+        return cls(Action.CONFIRM, reason_code, detail, rule, args_digest)

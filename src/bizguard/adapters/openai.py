@@ -35,7 +35,9 @@ def _parse_arguments(raw: Any) -> dict[str, Any]:
 
 def from_tool_call(tool_call: Mapping[str, Any]) -> CanonicalToolCall:
     """Map one OpenAI ``tool_call`` entry to the canonical shape."""
-    function = tool_call.get("function") or {}
+    function = tool_call.get("function")
+    if not isinstance(function, Mapping):
+        raise ValueError("tool call has no function object")
     name = function.get("name")
     if not isinstance(name, str) or not name:
         raise ValueError("tool call has no function name")

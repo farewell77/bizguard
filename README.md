@@ -99,6 +99,7 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | Area | State |
 |---|---|
 | core engine (rules, context, fail-closed) | done |
+| approval loop (digest binding, timeout, fail-closed) | done |
 | OpenAI function-calling adapter | done |
 | MCP `tools/call` adapter | done |
 | tests (71, incl. robustness, health, fuzz) | done |

@@ -2,7 +2,7 @@
 
 import pytest
 
-from bizguard import Decision, Guard, Policy
+from bizguard import Guard, Policy
 from bizguard.rules import RuleError, evaluate
 
 
