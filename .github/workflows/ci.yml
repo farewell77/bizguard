@@ -29,6 +29,9 @@ jobs:
       - name: Lint
         run: ruff check src tests
 
+      - name: Type check
+        run: mypy src/bizguard
+
       - name: Test
         run: pytest -q --cov=bizguard --cov-report=term-missing
 

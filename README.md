@@ -198,7 +198,9 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | tests (112, incl. robustness, health, fuzz) | done |
 | examples (book / OpenAI / MCP) | done |
 | docs (architecture, threat model, failure modes) | done |
-| GitHub Actions CI (lint + coverage) | done |
+| GitHub Actions CI (lint + types + coverage) | done |
+| pre-commit hooks + mypy | done |
+| CONTRIBUTING / SECURITY / CHANGELOG | done |
 
 ## Versioning
 

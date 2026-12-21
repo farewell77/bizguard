@@ -119,7 +119,7 @@ class Guard:
         if tool_policy is None or not tool_policy.rules:
             decision = Decision.allow(digest)
         else:
-            supplied = context
+            supplied: Any = context
             if supplied is None and self._context_provider is not None:
                 try:
                     supplied = self._context_provider(call)
