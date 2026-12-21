@@ -6,7 +6,9 @@ import concurrent.futures
 import functools
 import inspect
 import logging
+import threading
 import time
+import uuid
 from collections.abc import Mapping
 from typing import Any, Callable
 
@@ -21,11 +23,13 @@ from .rules import RuleError, evaluate
 log = logging.getLogger(__name__)
 
 ContextProvider = Callable[[CanonicalToolCall], Mapping[str, Any]]
+ContextVerifier = Callable[[Mapping[str, Any]], bool]
 AuditSink = Callable[[CanonicalToolCall, Decision], None]
 Approver = Callable[[CanonicalToolCall, Decision], bool]
 MetricsSink = Callable[[Decision, float], None]
 
 _PROVIDER_FAILED = object()
+_MISSING = object()
 
 
 def _audit_view(call: CanonicalToolCall) -> CanonicalToolCall:
@@ -47,17 +51,23 @@ class Guard:
         policy: Policy | None = None,
         *,
         context_provider: ContextProvider | None = None,
+        context_verifier: ContextVerifier | None = None,
         audit_sink: AuditSink | None = None,
         approver: Approver | None = None,
         approval_timeout: float | None = None,
+        single_use_approvals: bool = True,
         metrics: MetricsSink | None = None,
     ) -> None:
         self._policy = policy if policy is not None else Policy.empty()
         self._context_provider = context_provider
+        self._context_verifier = context_verifier
         self._audit_sink = audit_sink
         self._approver = approver
         self._approval_timeout = approval_timeout
+        self._single_use = single_use_approvals
         self._metrics = metrics
+        self._tickets: dict[str, str | None] = {}
+        self._ticket_lock = threading.Lock()
 
     @property
     def policy(self) -> Policy:
@@ -75,6 +85,18 @@ class Guard:
         decision = self._decide(tool_name, args, context, call_id)
         self._record_metrics(decision, (time.perf_counter() - start) * 1e6)
         return decision
+
+    def consume(self, decision: Decision) -> bool:
+        """Consume an approval ticket. True once, then False (a replay).
+
+        A decision without a ticket (ordinary allow) needs no consumption and
+        always returns True.
+        """
+        if decision.ticket is None:
+            return True
+        with self._ticket_lock:
+            stored = self._tickets.pop(decision.ticket, _MISSING)
+        return stored is not _MISSING and stored == decision.args_digest
 
     def _decide(
         self,
@@ -112,6 +134,10 @@ class Guard:
                 decision = Decision.deny(
                     Reason.CONTEXT_REQUIRED, "tool needs trusted context but none was supplied", args_digest=digest
                 )
+            elif supplied is not None and not self._verify_context(supplied):
+                decision = Decision.deny(
+                    Reason.CONTEXT_UNVERIFIED, "context failed verification", args_digest=digest
+                )
             else:
                 decision = self._evaluate_rules(tool_policy, call, supplied, digest)
 
@@ -120,6 +146,15 @@ class Guard:
 
         self._audit(call, decision)
         return decision
+
+    def _verify_context(self, context: Mapping[str, Any]) -> bool:
+        if self._context_verifier is None:
+            return True
+        try:
+            return bool(self._context_verifier(context))
+        except Exception:
+            log.warning("bizguard: context verifier failed", exc_info=True)
+            return False
 
     def _record_metrics(self, decision: Decision, latency_us: float) -> None:
         if self._metrics is None:
@@ -140,7 +175,12 @@ class Guard:
             log.warning("bizguard: approver failed", exc_info=True)
             return Decision.deny(Reason.APPROVER_ERROR, "approver failed", args_digest=decision.args_digest)
         if approved:
-            return Decision.allow(args_digest=decision.args_digest)
+            ticket = None
+            if self._single_use:
+                ticket = uuid.uuid4().hex
+                with self._ticket_lock:
+                    self._tickets[ticket] = decision.args_digest
+            return Decision.allow(args_digest=decision.args_digest, ticket=ticket)
         return Decision.deny(Reason.APPROVAL_REJECTED, "approval rejected", args_digest=decision.args_digest)
 
     def _call_approver(self, call: CanonicalToolCall, decision: Decision) -> bool:
@@ -164,9 +204,8 @@ class Guard:
         """Wrap a tool function so it is checked before it runs.
 
         A denied call raises :class:`ToolCallDenied`; a ``confirm`` verdict raises
-        :class:`ConfirmationRequired`. If an approval allowed the call, the
-        arguments are re-hashed right before execution and must match the digest
-        the decision was bound to.
+        :class:`ConfirmationRequired`. An approval-derived allow carries a
+        single-use ticket that this wrapper consumes exactly once.
         """
 
         def decorator(func: Callable) -> Callable:
@@ -193,6 +232,8 @@ class Guard:
                     raise ToolCallDenied(decision)
                 if decision.action is Action.CONFIRM:
                     raise ConfirmationRequired(decision)
+                if decision.ticket is not None and not self.consume(decision):
+                    raise ToolCallDenied(Decision.deny(Reason.APPROVAL_REPLAYED, "approval already used"))
                 if decision.args_digest is not None and args_digest(call_args) != decision.args_digest:
                     raise ToolCallDenied(Decision.deny(Reason.ARGS_MISMATCH, "arguments changed after the check"))
                 return func(*args, **kwargs)

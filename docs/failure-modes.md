@@ -21,6 +21,8 @@ bizguard is built so that when something goes wrong the call is **denied**, not 
 | approval approver rejects | `deny` `APPROVAL_REJECTED` (the tool does not run) |
 | approval approver raises | `deny` `APPROVER_ERROR` |
 | approval times out | `deny` `APPROVAL_TIMEOUT` |
+| approval ticket reused | `deny` `APPROVAL_REPLAYED` |
+| context verifier rejects or raises | `deny` `CONTEXT_UNVERIFIED` |
 | arguments change between approval and execution | `deny` `ARGS_MISMATCH` |
 | OpenAI arguments are not valid JSON / not an object | `bizguard_invalid_arguments` tool message |
 | OpenAI `tool_calls` is not a sequence | `ValueError` (a programming error at the call site) |

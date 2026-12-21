@@ -97,6 +97,10 @@ def handle_tool_calls(
             messages.append(decision_to_tool_message(decision, call.call_id))
             continue
 
+        if decision.ticket is not None and not guard.consume(decision):
+            messages.append(_tool_message(call.call_id, {"error": "bizguard_approval_replayed"}))
+            continue
+
         if execute is None:
             messages.append(_tool_message(call.call_id, {"ok": True}))
         else:

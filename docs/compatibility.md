@@ -26,11 +26,13 @@ Anything not exported there is internal and may change without notice.
 | `DENY` | denied by a rule that declared no reason |
 | `RULE_ERROR` | a rule or context could not be evaluated |
 | `CONTEXT_REQUIRED` | a required trusted context was missing |
+| `CONTEXT_UNVERIFIED` | the context verifier rejected the context |
 | `PROVIDER_ERROR` | the context provider raised |
 | `FREEZE_ERROR` | arguments could not be snapshotted |
 | `APPROVAL_REJECTED` | an approver rejected the call |
 | `APPROVER_ERROR` | the approver raised |
 | `APPROVAL_TIMEOUT` | approval did not arrive in time |
+| `APPROVAL_REPLAYED` | an approval ticket was already consumed |
 | `ARGS_MISMATCH` | arguments changed between approval and execution |
 
 New codes may be added in a minor release. The meaning of an existing code will not change within a minor version.

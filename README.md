@@ -101,6 +101,7 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 |---|---|
 | core engine (rules, context, fail-closed) | done |
 | approval loop (digest binding, timeout, fail-closed) | done |
+| single-use approvals + optional context verification | done |
 | YAML policy loader (optional `pyyaml`) | done |
 | JSONL audit sink with tamper-evident hash chain | done |
 | stable reason codes (`Reason`) | done |

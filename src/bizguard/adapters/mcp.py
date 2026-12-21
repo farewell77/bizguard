@@ -86,6 +86,9 @@ def handle_message(
     if decision.action is not Action.ALLOW:
         return blocked_response(request_id, decision)
 
+    if decision.ticket is not None and not guard.consume(decision):
+        return _error(request_id, BLOCKED_CODE, "bizguard: approval already used")
+
     if execute is None:
         return _result(request_id, {"ok": True})
     return _result(request_id, execute(call.name, dict(call.args)))
