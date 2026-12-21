@@ -5,6 +5,10 @@ JSON values (dict/list/str/number/bool/None). It never calls ``eval``/``exec``,
 has no attribute access, rejects identifiers that look like internals, and
 raises :class:`RuleError` for anything it cannot prove -- the guard turns that
 into a deny.
+
+Besides comparisons, boolean logic and arithmetic, expressions can call a small
+set of pure functions: ``startswith``, ``endswith``, ``contains``, ``matches``,
+``exists``, ``length``, ``all`` and ``any``.
 """
 
 from __future__ import annotations
@@ -151,6 +155,8 @@ class _Parser:
                 return ("null",)
             if value in _KEYWORDS:
                 raise RuleError(f"unexpected keyword {value!r}")
+            if self.peek() == ("op", "("):
+                return self._parse_call(value)
             path = [value]
             while self.peek() == ("op", "."):
                 self.take()
@@ -173,6 +179,17 @@ class _Parser:
             self.expect_op("]")
             return ("list", items)
         raise RuleError(f"unexpected token {value!r}")
+
+    def _parse_call(self, name: str) -> Any:
+        self.expect_op("(")
+        args: list[Any] = []
+        if self.peek() != ("op", ")"):
+            args.append(self.parse_or())
+            while self.peek() == ("op", ","):
+                self.take()
+                args.append(self.parse_or())
+        self.expect_op(")")
+        return ("call", name, args)
 
 
 def _unquote(literal: str) -> str:
@@ -201,6 +218,111 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _as_bool(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise RuleError(f"expected a boolean, got {type(value).__name__}")
+    return value
+
+
+# --- pure functions callable from a rule ----------------------------------
+
+
+def _fn_startswith(args: list[Any]) -> bool:
+    text, prefix = args
+    if not (isinstance(text, str) and isinstance(prefix, str)):
+        raise RuleError("startswith() needs two strings")
+    return text.startswith(prefix)
+
+
+def _fn_endswith(args: list[Any]) -> bool:
+    text, suffix = args
+    if not (isinstance(text, str) and isinstance(suffix, str)):
+        raise RuleError("endswith() needs two strings")
+    return text.endswith(suffix)
+
+
+def _fn_contains(args: list[Any]) -> bool:
+    haystack, needle = args
+    if isinstance(haystack, str):
+        if not isinstance(needle, str):
+            raise RuleError("contains() on a string needs a string needle")
+        return needle in haystack
+    if isinstance(haystack, (list, tuple)):
+        return needle in haystack
+    if isinstance(haystack, Mapping):
+        try:
+            return needle in haystack
+        except TypeError as exc:
+            raise RuleError("contains() needs a hashable key for a mapping") from exc
+    raise RuleError(f"contains() is not defined for {type(haystack).__name__}")
+
+
+def _fn_matches(args: list[Any]) -> bool:
+    text, pattern = args
+    if not (isinstance(text, str) and isinstance(pattern, str)):
+        raise RuleError("matches() needs two strings")
+    if len(pattern) > 1000:
+        raise RuleError("regular expression is too long")
+    try:
+        return re.fullmatch(pattern, text) is not None
+    except re.error as exc:
+        raise RuleError(f"invalid regular expression: {exc}") from exc
+
+
+def _fn_length(args: list[Any]) -> int:
+    (value,) = args
+    if isinstance(value, (str, list, tuple, Mapping)):
+        return len(value)
+    raise RuleError(f"length() is not defined for {type(value).__name__}")
+
+
+def _require_bool_list(name: str, items: Any) -> list[bool]:
+    if not isinstance(items, (list, tuple)):
+        raise RuleError(f"{name}() needs a list")
+    for item in items:
+        if not isinstance(item, bool):
+            raise RuleError(f"{name}() needs booleans")
+    return list(items)
+
+
+def _fn_all(args: list[Any]) -> bool:
+    return all(_require_bool_list("all", args[0]))
+
+
+def _fn_any(args: list[Any]) -> bool:
+    return any(_require_bool_list("any", args[0]))
+
+
+# name -> (min args, max args, impl). ``exists`` is special-cased in ``_call``.
+_FUNCTIONS: dict[str, tuple[int, int, Any]] = {
+    "startswith": (2, 2, _fn_startswith),
+    "endswith": (2, 2, _fn_endswith),
+    "contains": (2, 2, _fn_contains),
+    "matches": (2, 2, _fn_matches),
+    "length": (1, 1, _fn_length),
+    "all": (1, 1, _fn_all),
+    "any": (1, 1, _fn_any),
+    "exists": (1, 1, None),
+}
+
+
+def _call(name: str, arg_nodes: list[Any], variables: Mapping[str, Any]) -> Any:
+    spec = _FUNCTIONS.get(name)
+    if spec is None:
+        raise RuleError(f"unknown function {name!r}")
+    min_args, max_args, impl = spec
+    if not (min_args <= len(arg_nodes) <= max_args):
+        raise RuleError(f"{name}() expects {min_args}..{max_args} arguments, got {len(arg_nodes)}")
+    if name == "exists":
+        # exists() reports absence instead of raising: undefined path -> False.
+        try:
+            value = _eval(arg_nodes[0], variables)
+        except RuleError:
+            return False
+        return value is not None
+    return impl([_eval(node, variables) for node in arg_nodes])
+
+
 def _eval(node: Any, variables: Mapping[str, Any]) -> Any:
     tag = node[0]
     if tag == "num":
@@ -215,6 +337,8 @@ def _eval(node: Any, variables: Mapping[str, Any]) -> Any:
         return _resolve(node[1], variables)
     if tag == "list":
         return [_eval(item, variables) for item in node[1]]
+    if tag == "call":
+        return _call(node[1], node[2], variables)
     if tag == "not":
         return not _as_bool(_eval(node[1], variables))
     if tag == "and":
@@ -262,12 +386,6 @@ def _eval(node: Any, variables: Mapping[str, Any]) -> Any:
     raise RuleError(f"unknown node {tag!r}")
 
 
-def _as_bool(value: Any) -> bool:
-    if not isinstance(value, bool):
-        raise RuleError(f"expected a boolean, got {type(value).__name__}")
-    return value
-
-
 def _strict_equal(left: Any, right: Any) -> bool:
     # A boolean is only equal to another boolean: True must not match 1.
     if isinstance(left, bool) or isinstance(right, bool):
@@ -305,7 +423,8 @@ def evaluate(expression: str, variables: Mapping[str, Any]) -> Any:
     """Evaluate *expression* against *variables* (usually args/context).
 
     Raises :class:`RuleError` on a parse failure, an undefined variable, a type
-    mismatch, an insecure construct, or an expression too long/deep to evaluate.
+    mismatch, an insecure construct, an unknown function, or an expression too
+    long/deep to evaluate.
     """
     if len(expression) > _MAX_EXPRESSION_LENGTH:
         raise RuleError("expression is too long")

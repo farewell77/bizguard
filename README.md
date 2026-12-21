@@ -20,7 +20,7 @@ Most tool-call guards inspect the *arguments*: dangerous paths, shell commands, 
 ```bash
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
-.venv\Scripts\python.exe -m pytest -q      # 71 passed
+.venv\Scripts\python.exe -m pytest -q      # 112 passed
 ```
 
 Zero runtime dependencies.
@@ -86,6 +86,91 @@ alice-> {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "tex
 list -> None
 ```
 
+## Usage
+
+### Declarative policy (YAML)
+
+```python
+from bizguard import Guard, load_policy_file
+
+guard = Guard(load_policy_file("policy.yaml"))
+decision = guard.check("issue_refund", {"amount": 800}, context={"limits": {"max_refund": 500}})
+print(decision.reason_code)   # OVER_LIMIT
+```
+
+```yaml
+# policy.yaml
+tools:
+  issue_refund:
+    requires_context: true
+    rules:
+      - when: args.amount > context.limits.max_refund
+        action: deny
+        reason: OVER_LIMIT
+      - when: startswith(args.note, "fraud:")
+        action: deny
+        reason: FRAUD_NOTE
+```
+
+### Rule expressions
+
+Rules are a small, dependency-free, `eval`-free language over `args` and `context`:
+
+- comparisons `== != < <= > >=`, boolean `and` / `or` / `not`, `in`, `is null`
+- arithmetic `+ - * / %`
+- functions: `startswith(s, p)`, `endswith(s, p)`, `contains(haystack, needle)`,
+  `matches(text, regex)` (full match), `exists(path)`, `length(x)`,
+  `all([bool, ...])`, `any([bool, ...])`
+
+Anything it cannot prove raises `RuleError`, which the guard turns into a deny.
+
+### Audit log with a hash chain
+
+```python
+from bizguard import Guard, Policy, JsonlAuditSink, verify_chain
+
+guard = Guard(Policy.empty(), audit_sink=JsonlAuditSink("audit.jsonl"))
+...
+assert verify_chain("audit.jsonl")   # detects an edited line
+```
+
+Each row carries the tool, action, reason code and argument digest — never argument or context values.
+
+### Approval loop
+
+```python
+from bizguard import Guard
+
+def approver(call, decision):
+    return ask_a_human(call.name, decision.reason_code)   # -> bool
+
+guard = Guard(policy_with_confirm_rules, approver=approver, approval_timeout=30)
+```
+
+A `confirm` rule asks the approver; a `false` return or a timeout denies. On approval the allow
+carries a **single-use ticket** bound to the argument digest — the decorator and adapters consume
+it once, so a replayed decision is denied (`APPROVAL_REPLAYED`) and never executes twice.
+
+### Trusted context verification
+
+```python
+guard = Guard(policy, context_verifier=lambda ctx: verify_signature(ctx))
+```
+
+When set, the verifier runs before any rule; a false return or an exception fails closed
+(`CONTEXT_UNVERIFIED`). Use it to reject context that did not come from your trusted layer.
+
+### Metrics
+
+```python
+from bizguard import Guard, Metrics
+
+metrics = Metrics()
+guard = Guard(policy, metrics=metrics)
+...
+print(metrics.snapshot())   # {"checks": ..., "by_action": {...}, "by_reason": {...}, "avg_us": ...}
+```
+
 ## Design
 
 - [`docs/architecture.md`](docs/architecture.md) — the canonical call → rules → decision → adapter flow.
@@ -100,6 +185,7 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | Area | State |
 |---|---|
 | core engine (rules, context, fail-closed) | done |
+| expression functions (`startswith`/`endswith`/`contains`/`matches`/`exists`/`length`/`all`/`any`) | done |
 | approval loop (digest binding, timeout, fail-closed) | done |
 | single-use approvals + optional context verification | done |
 | YAML policy loader (optional `pyyaml`) | done |
@@ -109,10 +195,10 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | lightweight metrics (`Metrics` / callback) | done |
 | OpenAI function-calling adapter | done |
 | MCP `tools/call` adapter | done |
-| tests (71, incl. robustness, health, fuzz) | done |
+| tests (112, incl. robustness, health, fuzz) | done |
 | examples (book / OpenAI / MCP) | done |
 | docs (architecture, threat model, failure modes) | done |
-| GitHub Actions CI | done |
+| GitHub Actions CI (lint + coverage) | done |
 
 ## Versioning
 
