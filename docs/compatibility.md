@@ -27,6 +27,7 @@ Anything not exported there is internal and may change without notice.
 | `RULE_ERROR` | a rule or context could not be evaluated |
 | `CONTEXT_REQUIRED` | a required trusted context was missing |
 | `CONTEXT_UNVERIFIED` | the context verifier rejected the context |
+| `RATE_LIMITED` | the per-tool rate limit was exceeded |
 | `PROVIDER_ERROR` | the context provider raised |
 | `FREEZE_ERROR` | arguments could not be snapshotted |
 | `APPROVAL_REJECTED` | an approver rejected the call |

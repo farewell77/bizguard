@@ -43,8 +43,10 @@ dev = [
     "build>=1.0",
     "twine>=5.0",
     "pyyaml>=6.0",
+    "cryptography>=42",
 ]
 yaml = ["pyyaml>=6.0"]
+signing = ["cryptography>=42"]
 
 [project.urls]
 Homepage = "https://github.com/farewell77/bizguard"

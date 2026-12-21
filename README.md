@@ -20,7 +20,7 @@ Most tool-call guards inspect the *arguments*: dangerous paths, shell commands, 
 ```bash
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
-.venv\Scripts\python.exe -m pytest -q      # 112 passed
+.venv\Scripts\python.exe -m pytest -q      # 128 passed
 ```
 
 Zero runtime dependencies.
@@ -39,7 +39,7 @@ print(guard.check("issue_refund", {"amount": 800}, context={"limits": {"max_refu
 ## Two ways to integrate
 
 - **In-process:** `@guard.tool("name")` wraps a tool function; a denied or confirm verdict raises and the body never runs.
-- **Wire protocols:** `bizguard.adapters.openai` for Chat Completions `tool_calls`, and `bizguard.adapters.mcp` for MCP `tools/call` (non-`tools/call` messages pass through untouched).
+- **Wire protocols:** `bizguard.adapters.openai` for Chat Completions `tool_calls`, `bizguard.adapters.anthropic` for Messages `tool_use` blocks, and `bizguard.adapters.mcp` for MCP `tools/call` (non-`tools/call` messages pass through untouched).
 
 ## Demo: business authorization for a book manager
 
@@ -171,6 +171,37 @@ guard = Guard(policy, metrics=metrics)
 print(metrics.snapshot())   # {"checks": ..., "by_action": {...}, "by_reason": {...}, "avg_us": ...}
 ```
 
+### Rate limiting
+
+```yaml
+tools:
+  transfer:
+    rate_limit:
+      max_calls: 5
+      window_seconds: 60
+      key: user.id        # optional: per-identity budget from context
+```
+
+Over the budget, the guard denies with `RATE_LIMITED`. In-memory and single-process.
+Hot-reload a policy at runtime with `guard.reload(new_policy)`; in-flight checks keep their snapshot.
+
+### Signed audit (optional)
+
+```python
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from bizguard import Guard, Policy
+from bizguard.signed_audit import SignedJsonlAuditSink, verify_signed_log
+
+key = Ed25519PrivateKey.generate()
+guard = Guard(Policy.empty(), audit_sink=SignedJsonlAuditSink("audit.jsonl", key))
+...
+assert verify_signed_log("audit.jsonl", key.public_key())
+```
+
+Requires `pip install bizguard[signing]`. Each record keeps the hash chain and adds an
+Ed25519 `sig`. `MultiSink(a, b)` fans a decision out to several sinks and never lets one
+failure stop the others.
+
 ## Design
 
 - [`docs/architecture.md`](docs/architecture.md) — the canonical call → rules → decision → adapter flow.
@@ -195,7 +226,11 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | lightweight metrics (`Metrics` / callback) | done |
 | OpenAI function-calling adapter | done |
 | MCP `tools/call` adapter | done |
-| tests (112, incl. robustness, health, fuzz) | done |
+| Anthropic Messages `tool_use` adapter | done |
+| per-tool rate limiting (`rate_limit`) | done |
+| atomic policy hot-reload (`Guard.reload`) | done |
+| Ed25519-signed audit (`signing` extra) + `MultiSink` | done |
+| tests (128, incl. robustness, health, fuzz) | done |
 | examples (book / OpenAI / MCP) | done |
 | docs (architecture, threat model, failure modes) | done |
 | GitHub Actions CI (lint + types + coverage) | done |

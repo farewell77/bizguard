@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import threading
 from datetime import datetime, timezone
@@ -18,6 +19,8 @@ from typing import Any, Union
 
 from .canonical import CanonicalToolCall
 from .decisions import Decision
+
+log = logging.getLogger(__name__)
 
 _GENESIS = "0" * 64
 
@@ -101,3 +104,17 @@ def verify_chain(path: Union[str, Path]) -> bool:
                 return False
             expected = record["hash"]
     return True
+
+
+class MultiSink:
+    """Fan a decision out to several sinks; one failing sink does not stop the rest."""
+
+    def __init__(self, *sinks: Any) -> None:
+        self._sinks = tuple(sinks)
+
+    def __call__(self, call: CanonicalToolCall, decision: Decision) -> None:
+        for sink in self._sinks:
+            try:
+                sink(call, decision)
+            except Exception:
+                log.warning("bizguard: audit sink failed", exc_info=True)

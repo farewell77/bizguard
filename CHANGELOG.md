@@ -7,6 +7,15 @@ the public API; rule semantics stay stable within a minor version.
 
 ## [Unreleased]
 
+### Added
+
+- Per-tool sliding-window rate limiting (`rate_limit`, optional per-identity key),
+  denying with `RATE_LIMITED`.
+- Atomic policy hot-reload (`Guard.reload`); in-flight checks keep their snapshot.
+- Anthropic Messages `tool_use` adapter (`bizguard.adapters.anthropic`).
+- Optional Ed25519-signed audit log (`bizguard.signed_audit`, extra `signing`) and a
+  `MultiSink` that fans a decision out to several sinks.
+
 ## [0.1.0] - 2026-12-21
 
 ### Added

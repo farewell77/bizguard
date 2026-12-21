@@ -17,6 +17,7 @@ from .context import current_context
 from .decisions import Action, Decision
 from .errors import ConfirmationRequired, ToolCallDenied
 from .policy import Policy, ToolPolicy
+from .ratelimit import RateLimiter
 from .reasons import Reason
 from .rules import RuleError, evaluate
 
@@ -56,9 +57,12 @@ class Guard:
         approver: Approver | None = None,
         approval_timeout: float | None = None,
         single_use_approvals: bool = True,
+        rate_limiter: RateLimiter | None = None,
         metrics: MetricsSink | None = None,
     ) -> None:
         self._policy = policy if policy is not None else Policy.empty()
+        self._policy_lock = threading.RLock()
+        self._rate_limiter = rate_limiter if rate_limiter is not None else RateLimiter()
         self._context_provider = context_provider
         self._context_verifier = context_verifier
         self._audit_sink = audit_sink
@@ -72,6 +76,38 @@ class Guard:
     @property
     def policy(self) -> Policy:
         return self._policy
+
+    def reload(self, policy: Policy) -> None:
+        """Swap the active policy atomically; in-flight checks keep their snapshot."""
+        with self._policy_lock:
+            self._policy = policy
+
+    def _check_rate(
+        self,
+        tool_name: str,
+        tool_policy: ToolPolicy,
+        context: Mapping[str, Any] | None,
+        digest: str | None,
+    ) -> Decision | None:
+        limit = tool_policy.rate_limit
+        if limit is None:
+            return None
+        bucket = self._rate_key(limit.key, context)
+        if self._rate_limiter.allow((tool_name, bucket), limit.max_calls, limit.window_seconds):
+            return None
+        return Decision.deny(Reason.RATE_LIMITED, "rate limit exceeded", args_digest=digest)
+
+    @staticmethod
+    def _rate_key(key: str | None, context: Mapping[str, Any] | None) -> str:
+        if not key or not isinstance(context, Mapping):
+            return "global"
+        value: Any = context
+        for part in key.split("."):
+            if isinstance(value, Mapping):
+                value = value.get(part)
+            else:
+                return "global"
+        return str(value) if value is not None else "global"
 
     def check(
         self,
@@ -114,9 +150,18 @@ class Guard:
 
         digest = args_digest(frozen)
         call = CanonicalToolCall(name=tool_name, args=frozen, call_id=call_id)
-        tool_policy = self._policy.for_tool(tool_name)
+        with self._policy_lock:
+            policy = self._policy
+        tool_policy = policy.for_tool(tool_name)
 
-        if tool_policy is None or not tool_policy.rules:
+        rate_denied = (
+            self._check_rate(tool_name, tool_policy, context, digest) if tool_policy is not None else None
+        )
+        if tool_policy is None:
+            decision = Decision.allow(digest)
+        elif rate_denied is not None:
+            decision = rate_denied
+        elif not tool_policy.rules:
             decision = Decision.allow(digest)
         else:
             supplied: Any = context
