@@ -101,7 +101,7 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | tests (71, incl. robustness, health, fuzz) | done |
 | examples (book / OpenAI / MCP) | done |
 | docs (architecture, threat model) | done |
-| GitHub Actions CI | planned |
+| GitHub Actions CI | done |
 
 ## License
 
