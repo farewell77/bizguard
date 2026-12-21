@@ -6,6 +6,7 @@ from .context import current_context, use_context
 from .decisions import Action, Decision
 from .errors import ConfirmationRequired, ToolCallDenied
 from .guard import Guard
+from .metrics import Metrics
 from .policy import Policy, ToolPolicy
 from .reasons import Reason
 from .yaml_loader import load_policy_file, load_policy_text
@@ -19,6 +20,7 @@ __all__ = [
     "Decision",
     "Guard",
     "JsonlAuditSink",
+    "Metrics",
     "Policy",
     "Reason",
     "ToolCallDenied",

@@ -6,6 +6,7 @@ import concurrent.futures
 import functools
 import inspect
 import logging
+import time
 from collections.abc import Mapping
 from typing import Any, Callable
 
@@ -22,6 +23,7 @@ log = logging.getLogger(__name__)
 ContextProvider = Callable[[CanonicalToolCall], Mapping[str, Any]]
 AuditSink = Callable[[CanonicalToolCall, Decision], None]
 Approver = Callable[[CanonicalToolCall, Decision], bool]
+MetricsSink = Callable[[Decision, float], None]
 
 _PROVIDER_FAILED = object()
 
@@ -48,12 +50,14 @@ class Guard:
         audit_sink: AuditSink | None = None,
         approver: Approver | None = None,
         approval_timeout: float | None = None,
+        metrics: MetricsSink | None = None,
     ) -> None:
         self._policy = policy if policy is not None else Policy.empty()
         self._context_provider = context_provider
         self._audit_sink = audit_sink
         self._approver = approver
         self._approval_timeout = approval_timeout
+        self._metrics = metrics
 
     @property
     def policy(self) -> Policy:
@@ -66,6 +70,18 @@ class Guard:
         *,
         context: Mapping[str, Any] | None = None,
         call_id: str | None = None,
+    ) -> Decision:
+        start = time.perf_counter()
+        decision = self._decide(tool_name, args, context, call_id)
+        self._record_metrics(decision, (time.perf_counter() - start) * 1e6)
+        return decision
+
+    def _decide(
+        self,
+        tool_name: str,
+        args: Mapping[str, Any] | None,
+        context: Mapping[str, Any] | None,
+        call_id: str | None,
     ) -> Decision:
         try:
             frozen = freeze_args(args)
@@ -104,6 +120,14 @@ class Guard:
 
         self._audit(call, decision)
         return decision
+
+    def _record_metrics(self, decision: Decision, latency_us: float) -> None:
+        if self._metrics is None:
+            return
+        try:
+            self._metrics(decision, latency_us)
+        except Exception:
+            log.warning("bizguard: metrics sink failed", exc_info=True)
 
     def _resolve_approval(self, call: CanonicalToolCall, decision: Decision) -> Decision:
         """Turn a confirm verdict into allow/deny using the configured approver."""

@@ -105,6 +105,7 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | JSONL audit sink with tamper-evident hash chain | done |
 | stable reason codes (`Reason`) | done |
 | benchmark script (`benchmarks/`) | done |
+| lightweight metrics (`Metrics` / callback) | done |
 | OpenAI function-calling adapter | done |
 | MCP `tools/call` adapter | done |
 | tests (71, incl. robustness, health, fuzz) | done |
