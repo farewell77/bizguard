@@ -1,5 +1,7 @@
 # bizguard
 
+![CI](https://github.com/farewell77/bizguard/actions/workflows/ci.yml/badge.svg)
+
 **Business authorization for AI agent tool calls.**
 
 bizguard is a lightweight **Policy Enforcement Point (PEP)** for the agent tool-call layer. It sits between the agent and the tool and answers one question:
@@ -88,6 +90,7 @@ list -> None
 
 - [`docs/architecture.md`](docs/architecture.md) — the canonical call → rules → decision → adapter flow.
 - [`docs/threat-model.md`](docs/threat-model.md) — what it protects, what it does not, and why it fails closed.
+- [`docs/failure-modes.md`](docs/failure-modes.md) — what happens under each realistic failure.
 
 Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen to a snapshot before evaluation; per-request context via `contextvars`; denial reasons and audit entries never carry argument or context values.
 
@@ -100,8 +103,12 @@ Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen 
 | MCP `tools/call` adapter | done |
 | tests (71, incl. robustness, health, fuzz) | done |
 | examples (book / OpenAI / MCP) | done |
-| docs (architecture, threat model) | done |
+| docs (architecture, threat model, failure modes) | done |
 | GitHub Actions CI | done |
+
+## Versioning
+
+Pre-1.0. bizguard follows [SemVer](https://semver.org/): the public API may change before 1.0, while rule semantics stay stable within a minor version.
 
 ## License
 

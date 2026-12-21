@@ -4,15 +4,42 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bizguard"
-version = "0.0.1"
-description = "Business authorization layer for AI agent tool calls: decide with trusted context, fail closed."
+version = "0.1.0"
+description = "A Policy Enforcement Point (PEP) for AI agent tool calls: decide with trusted business context, fail closed."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
+authors = [{ name = "farewell77", email = "taozhao662@gmail.com" }]
+keywords = [
+    "ai-agents",
+    "agent-security",
+    "tool-calling",
+    "policy",
+    "authorization",
+    "mcp",
+    "openai",
+    "fail-closed",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Typing :: Typed",
+]
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7.4"]
+dev = ["pytest>=7.4", "build>=1.0", "twine>=5.0"]
+
+[project.urls]
+Homepage = "https://github.com/farewell77/bizguard"
+Source = "https://github.com/farewell77/bizguard"
+Issues = "https://github.com/farewell77/bizguard/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
