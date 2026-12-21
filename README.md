@@ -2,32 +2,26 @@
 
 **Business authorization for AI agent tool calls.**
 
-bizguard does not ask "is this command dangerous?" It asks one narrower question:
+bizguard is a lightweight **Policy Enforcement Point (PEP)** for the agent tool-call layer. It sits between the agent and the tool and answers one question:
 
 > Given trusted business context (role, quota, ownership), **is this tool call allowed right now?**
 > If it cannot prove that it is, it denies.
 
 It is not a command/path firewall, not a coding-agent diff gate, and it does not call models.
 
-## Status
+## Why
 
-Core engine only. What works today:
+Most tool-call guards inspect the *arguments*: dangerous paths, shell commands, secrets, URLs. Those are useful, but they cannot answer "may this agent refund this customer", "may this user delete that book", or "has this account hit its daily limit". Those decisions need **trusted context** the application holds after authentication, never the model's own arguments. bizguard applies deterministic rules to that context and fails closed.
 
-- Protocol-neutral `CanonicalToolCall` / `Decision` (`allow` / `deny` / `confirm`)
-- Argument freezing: the snapshot that is inspected is the one that executes
-- A dependency-free, `eval`-free rule evaluator: field paths, comparison, boolean, `in`, `is null`, arithmetic
-- Trusted `context` (explicit, via `context_provider`, or per-request with `use_context`)
-- Fail closed: a missing required context, a broken rule, or an unfreezable argument denies
-- `@guard.tool(...)`: a denied or confirm verdict raises and the tool body never runs
-
-Adapters, tests, examples and docs land in the next commits.
-
-## Quick start
+## Install and test
 
 ```bash
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
+.venv\Scripts\python.exe -m pytest -q      # 71 passed
 ```
+
+Zero runtime dependencies.
 
 ```python
 from bizguard import Guard, Policy
@@ -37,18 +31,77 @@ policy = Policy.from_dict({"tools": {"issue_refund": {"requires_context": True, 
 ]}}})
 guard = Guard(policy)
 print(guard.check("issue_refund", {"amount": 800}, context={"limits": {"max_refund": 500}}).reason_code)
+# OVER_LIMIT
 ```
 
-## Roadmap
+## Two ways to integrate
 
-| Phase | Scope | State |
-|---|---|---|
-| core | policy engine, rules, context, fail-closed | done |
-| adapters | OpenAI function calling, MCP tools/call | next |
-| tests | functional, robustness, health, fuzz | next |
-| examples | book manager, OpenAI, MCP demos | next |
-| docs | architecture, threat model, failure modes | next |
-| ci | GitHub Actions | planned |
+- **In-process:** `@guard.tool("name")` wraps a tool function; a denied or confirm verdict raises and the body never runs.
+- **Wire protocols:** `bizguard.adapters.openai` for Chat Completions `tool_calls`, and `bizguard.adapters.mcp` for MCP `tools/call` (non-`tools/call` messages pass through untouched).
+
+## Demo: business authorization for a book manager
+
+```bash
+.venv\Scripts\python.exe examples/library_agent/demo.py
+```
+
+```text
+  audit: tool=borrow_book action=allow reason=OK
+alice borrows b1: {'ok': True, 'book': 'b1', 'user': 'alice'}
+  audit: tool=borrow_book action=deny reason=BORROW_LIMIT
+bob borrows b1 (already 2/2): DENIED BORROW_LIMIT
+  audit: tool=delete_book action=deny reason=NOT_OWNER
+alice deletes b2 (bob's book): DENIED NOT_OWNER
+  audit: tool=delete_book action=allow reason=OK
+bob deletes b2 (owns it): {'ok': True, 'deleted': 'b2'}
+books left: ['b1']
+```
+
+Same well-formed arguments; the difference is the trusted context.
+
+## Demo: OpenAI function calling
+
+```bash
+.venv\Scripts\python.exe examples/openai_function_calling/demo.py
+```
+
+```text
+== bob has 2/2 books, the model asks to borrow b2 ==
+call_1 -> {"error": "bizguard_denied", "reason": "BORROW_LIMIT"}
+== alice has 0/2 books, the model asks to borrow b2 ==
+call_2 -> {"ok": true, "book": "b2", "user": "alice"}
+```
+
+## Demo: MCP tools/call
+
+```bash
+.venv\Scripts\python.exe examples/mcp_gate/demo.py
+```
+
+```text
+bob  -> {"jsonrpc": "2.0", "id": 1, "error": {"code": -32001, "message": "blocked by bizguard: BORROW_LIMIT"}}
+alice-> {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "{\"ok\": true, \"book\": \"b2\", \"user\": \"alice\"}"}], "isError": false}}
+list -> None
+```
+
+## Design
+
+- [`docs/architecture.md`](docs/architecture.md) — the canonical call → rules → decision → adapter flow.
+- [`docs/threat-model.md`](docs/threat-model.md) — what it protects, what it does not, and why it fails closed.
+
+Key properties: a dependency-free, `eval`-free rule evaluator; arguments frozen to a snapshot before evaluation; per-request context via `contextvars`; denial reasons and audit entries never carry argument or context values.
+
+## Status
+
+| Area | State |
+|---|---|
+| core engine (rules, context, fail-closed) | done |
+| OpenAI function-calling adapter | done |
+| MCP `tools/call` adapter | done |
+| tests (71, incl. robustness, health, fuzz) | done |
+| examples (book / OpenAI / MCP) | done |
+| docs (architecture, threat model) | done |
+| GitHub Actions CI | planned |
 
 ## License
 
